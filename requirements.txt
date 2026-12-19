@@ -1,0 +1,2 @@
+# No Python dependencies. Open dist/index.html in a modern browser; Node.js 20+ is only needed to rebuild/test.
+

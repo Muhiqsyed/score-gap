@@ -1,0 +1,31 @@
+{
+  "schema": "score-gap-audit-v1",
+  "model": "First to 11, win by 2; no play after a win.",
+  "scope": "Only checkpoints and rally orders between first and last recorded checkpoints. No order is asserted to have happened.",
+  "observed": {
+    "checkpoints": [
+      {
+        "label": "First note",
+        "a": 8,
+        "b": 8
+      },
+      {
+        "label": "Next note",
+        "a": 10,
+        "b": 10
+      }
+    ]
+  },
+  "inferred": {
+    "possibleOrders": "6",
+    "gaps": [
+      {
+        "from": 1,
+        "to": 2,
+        "pointsA": 2,
+        "pointsB": 2,
+        "possibleOrders": "6"
+      }
+    ]
+  }
+}

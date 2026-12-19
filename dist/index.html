@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Score Gap · Scorebook Audit</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f1ea;color:#202a23;font:16px/1.55 system-ui,sans-serif}main{max-width:1050px;margin:auto;padding:32px 28px 56px}header{border-bottom:3px double #667866;padding-bottom:22px;margin-bottom:25px}h1,h2,p{margin:0}h1{font:700 clamp(3rem,7vw,5rem)/1 Georgia,serif;letter-spacing:-.05em;margin:7px 0 11px}.tag{text-transform:uppercase;letter-spacing:.15em;font-weight:750;font-size:.73rem;color:#3c5644}.lede{max-width:54ch;color:#46544a}.sheet{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px;align-items:start}.card{background:#fbfaf5;border:1px solid #bdc5b9;padding:18px;min-width:0}h2{font:700 1.35rem Georgia,serif;margin-bottom:8px}.help{font-size:.86rem;color:#4b584e;margin:0 0 14px}.row{display:grid;grid-template-columns:minmax(0,1fr) 59px 59px 40px;gap:8px;align-items:center;margin-bottom:7px}.head{font-weight:700;font-size:.74rem}.head span:nth-child(2),.head span:nth-child(3){text-align:center}input,button{font:inherit;border-radius:2px;color:inherit}input{width:100%;min-width:0;border:1px solid #8d9b8e;background:white;padding:7px;font-size:.92rem}input.score{text-align:center;font-variant-numeric:tabular-nums}button{border:1px solid #788978;background:#f8f8f0;padding:7px 10px;font-size:.84rem;font-weight:650;cursor:pointer;min-height:42px}button:hover:not(:disabled){background:#e3ebdb}button.main{background:#264331;color:#fff;border-color:#264331}button.main:hover{background:#375840}button:disabled{opacity:.55;cursor:default}.remove{padding:0;font-size:1.2rem}.buttons{display:flex;flex-wrap:wrap;gap:7px;margin-top:13px}.divider{border-top:1px solid #bdc5b9;margin:17px 0 12px}.total{font:700 2.7rem/1.05 Georgia,serif;overflow-wrap:anywhere;margin:4px 0 7px}.status{font-size:.88rem;min-height:1.5em}.error{color:#932f28}.gap{border-top:1px solid #d8ded4;padding:8px 0;overflow-wrap:anywhere}.gap strong{display:block}.gap small{display:block;color:#4b584e}.foot{margin-top:17px;font-size:.8rem;color:#4b584e}.hint{display:block;margin-bottom:8px}:focus-visible{outline:2px solid #975225;outline-offset:2px}@media(max-width:720px){.sheet{grid-template-columns:minmax(0,1fr);gap:14px}main{padding:24px 13px 35px}.card{padding:14px}header{margin-bottom:16px}.row{grid-template-columns:minmax(0,1fr) 47px 47px 36px;gap:6px}}
+</style>
+</head>
+<body>
+<main>
+<header><p class="tag">Match records / audit sheet</p><h1>Score Gap</h1><p class="lede">Work out how many rally orders fit a partial scorebook, without filling in points you didn’t see.</p></header>
+<div class="sheet">
+<section class="card" aria-labelledby="entry-title">
+<h2 id="entry-title">Recorded checkpoints</h2><p class="help">Enter scores in the order they were recorded. The first score can be mid-game.</p>
+<div class="row head" aria-hidden="true"><span>Checkpoint label</span><span>Side A</span><span>Side B</span><span></span></div>
+<div id="rows"></div>
+<div class="buttons"><button id="add">Add checkpoint</button><button id="analyze" class="main">Check scorebook</button></div>
+<div class="divider"></div>
+<span class="help hint">Try a fictional scorebook</span>
+<div class="buttons" style="margin-top:0"><button id="open">Missing rallies</button><button id="mid">With a checkpoint</button><button id="bad">After a win</button></div>
+</section>
+<section class="card" aria-labelledby="result-title">
+<h2 id="result-title">Audit result</h2>
+<p id="status" class="status" role="status" aria-live="polite"></p>
+<div id="details" hidden>
+<p id="total" class="total"></p><p class="help">Possible rally orders across recorded gaps</p>
+<div id="gaps"></div>
+</div>
+<button id="export" disabled>Download JSON audit</button>
+<p class="foot">This model uses first to 11, win by 2. It does not infer rallies before the first checkpoint or after the last one.</p>
+</section>
+</div>
+<p class="foot">Portfolio demo built with AI assistance. Fictional sample data; not an official scorekeeping system.</p>
+</main>
+<script id="engine">(function(root) {
+  "use strict";
+  const limit=200, rowLimit=40;
+  function won(a,b) { return Math.max(a,b)>=11 && Math.abs(a-b)>=2; }
+  function analyze(rows) {
+    if (!Array.isArray(rows) || rows.length<2 || rows.length>rowLimit) return {ok:false,error:"Enter between 2 and 40 checkpoints."};
+    const data=[];
+    for (let i=0;i<rows.length;i++) {
+      const row=rows[i], label=String(row.label??"").trim();
+      if (!label || label.length>60) return {ok:false,error:"Checkpoint "+(i+1)+" needs a label of 1–60 characters."};
+      const scores=[row.a,row.b].map(v=>/^[0-9]{1,3}$/.test(String(v))?Number(v):NaN);
+      const [a,b]=scores;
+      if (scores.some(n=>!Number.isInteger(n)||n<0||n>limit)) return {ok:false,error:"Checkpoint "+(i+1)+" needs whole-number scores from 0 to "+limit+"."};
+      if ((a>=11 && a-b>2 && a!==11)||(b>=11 && b-a>2 && b!==11)) return {ok:false,error:"Checkpoint "+(i+1)+" is beyond a winning score."};
+      if (i && (a<data[i-1].a||b<data[i-1].b)) return {ok:false,error:"Checkpoint "+(i+1)+" goes backward. Scores cannot decrease."};
+      if (i && won(data[i-1].a,data[i-1].b)) return {ok:false,error:"Checkpoint "+(i+1)+" follows a recorded win. No points can be played after the win."};
+      data.push({label,a,b});
+    }
+    const gaps=[]; let total=1n;
+    for (let i=1;i<data.length;i++) {
+      const from=data[i-1], to=data[i], h=to.a-from.a+1,w=to.b-from.b+1;
+      const table=Array.from({length:h},()=>Array(w).fill(0n));
+      table[0][0]=1n;
+      for(let a=0;a<h;a++) for(let b=0;b<w;b++) {
+        if (won(from.a+a,from.b+b)) continue;
+        if(a+1<h) table[a+1][b]+=table[a][b];
+        if(b+1<w) table[a][b+1]+=table[a][b];
+      }
+      const count=table[h-1][w-1]; total*=count;
+      gaps.push({from:i,to:i+1,pointsA:h-1,pointsB:w-1,possibleOrders:String(count)});
+    }
+    return {ok:true,model:"First to 11, win by 2; no play after a win.",scope:"Only checkpoints and rally orders between first and last recorded checkpoints. No order is asserted to have happened.",checkpoints:data,gaps,possibleOrders:String(total)};
+  }
+  function audit(result) {
+    if (!result.ok) throw new Error("Only valid analyses can be exported.");
+    return JSON.stringify({schema:"score-gap-audit-v1",model:result.model,scope:result.scope,observed:{checkpoints:result.checkpoints},inferred:{possibleOrders:result.possibleOrders,gaps:result.gaps}},null,2)+"\n";
+  }
+  const api={analyze,audit,won,limit,rowLimit};
+  if(typeof module==="object" && module.exports) module.exports=api;else root.ScoreGap=api;
+})(globalThis);
+</script>
+<script id="app">
+"use strict";
+const get=id=>document.getElementById(id), rows=get("rows");
+const examples={
+  open:[["First note",8,8],["Next note",10,10]],
+  mid:[["First note",8,8],["Next rally",9,8],["Next note",10,10]],
+  bad:[["Before the finish",10,9],["Recorded win",11,9],["Late entry",11,10]]
+};
+let result;
+function invalidate() {
+  result=null;
+  get("status").textContent="Check the scorebook after editing.";
+  get("status").classList.remove("error");
+  get("details").hidden=true;
+  get("export").disabled=true;
+}
+function relabel() {
+  Array.from(rows.children).forEach((r,i)=>{
+    r.children[0].setAttribute("aria-label","Checkpoint "+(i+1)+" label");
+    r.children[1].setAttribute("aria-label","Checkpoint "+(i+1)+" side A");
+    r.children[2].setAttribute("aria-label","Checkpoint "+(i+1)+" side B");
+    r.children[3].setAttribute("aria-label","Remove checkpoint "+(i+1));
+    r.children[3].disabled=rows.children.length<=2;
+  });
+  get("add").disabled=rows.children.length>=ScoreGap.rowLimit;
+}
+function addRow(values=["","",""]) {
+  const r=document.createElement("div"); r.className="row";
+  values.forEach((v,i)=>{
+    const el=document.createElement("input");el.type="text";el.value=v;el.autocomplete="off";
+    el.maxLength=i?3:60;
+    if(i){el.inputMode="numeric";el.className="score";}
+    else el.placeholder="e.g. First note";
+    el.addEventListener("input",invalidate);r.append(el);
+  });
+  const button=document.createElement("button"); button.className="remove";button.textContent="×";
+  button.addEventListener("click",()=>{r.remove();relabel();invalidate();get("add").focus();});
+  r.append(button);rows.append(r);
+  return r;
+}
+function load(name) {
+  rows.replaceChildren(); examples[name].forEach(addRow);relabel();run();
+}
+function drawGap(entry,source) {
+  const div=document.createElement("div");div.className="gap";
+  const from=source[entry.from-1], to=source[entry.to-1];
+  const path=document.createElement("strong"), count=document.createElement("small");
+  path.textContent=from.label+" ("+from.a+"–"+from.b+") → "+to.label+" ("+to.a+"–"+to.b+")";
+  const single=entry.possibleOrders==="1";
+  count.textContent=entry.possibleOrders+" possible "+(single?"order":"orders")+" · A +"+entry.pointsA+", B +"+entry.pointsB;
+  div.append(path,count);return div;
+}
+function run() {
+  const entered=Array.from(rows.children,r=>({label:r.children[0].value,a:r.children[1].value,b:r.children[2].value}));
+  result=ScoreGap.analyze(entered);
+  const status=get("status");
+  status.classList.toggle("error",!result.ok||result.possibleOrders==="0");
+  get("details").hidden=!result.ok;
+  get("export").disabled=!result.ok;
+  if(!result.ok){status.textContent=result.error;return;}
+  status.textContent=result.possibleOrders==="0"?"No rally order fits all recorded checkpoints.":"Checkpoints are consistent.";
+  get("total").textContent=result.possibleOrders;
+  get("gaps").replaceChildren(...result.gaps.map(entry=>drawGap(entry,result.checkpoints)));
+}
+get("add").addEventListener("click",()=>{const r=addRow();relabel();invalidate();r.children[0].focus();});
+get("analyze").addEventListener("click",run);
+for(const key of Object.keys(examples)) get(key).addEventListener("click",()=>load(key));
+get("export").addEventListener("click",()=>{
+  if(!result?.ok)return;
+  const link=document.createElement("a");
+  const url=URL.createObjectURL(new Blob([ScoreGap.audit(result)],{type:"application/json"}));
+  link.href=url;link.download="score-gap-audit.json";
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+});
+load("open");
+</script>
+</body>
+</html>
